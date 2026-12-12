@@ -17,7 +17,7 @@ X Media Downloader 是一个 **Python CLI 工具**，用于自动化地将 X (Tw
 
 | 层次 | 技术 |
 |------|------|
-| 语言 | Python 3.9+ |
+| 语言 | Python 3.10+ |
 | X 数据获取 | [gallery-dl](https://github.com/mikf/gallery-dl)（子进程调用）|
 | HTTP 下载 | `requests` |
 | 持久化 | SQLite3（标准库）|

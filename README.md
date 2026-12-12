@@ -27,7 +27,7 @@ X Media Downloader 是一个 local-first Python CLI，用于把你自己 X (Twit
 
 ## 运行要求
 
-- Python 3.9+
+- Python 3.10+
 - 可访问目标 X/Twitter 账号 Likes 页面的一份 Netscape 格式 Cookie 文件
 - `gallery-dl`，由 `requirements.txt` 安装
 - 可选：Telegram Bot Token 和 Chat ID，用于下载报告通知
