@@ -61,6 +61,10 @@ def download_media(url: str, dest_dir: str, tweet_id: str,
                    progress_cb: Callable = None) -> Optional[str]:
     """下载媒体文件。重试2次，失败跳过。
 
+    - 每次尝试使用独立 requests.Session，避免连接复用与关闭后复用问题
+    - 下载先写入 .part 临时文件，完成后原子改名，避免残缺文件污染
+    - 视频流式下载中断后支持 HTTP Range 断点续传
+
     Args:
         progress_cb: 可选进度回调 (bytes_done, total_bytes)
     """
@@ -71,42 +75,62 @@ def download_media(url: str, dest_dir: str, tweet_id: str,
     if os.path.exists(filepath):
         return filepath
 
-    # Fresh session per download to avoid connection reuse issues
-    session = requests.Session()
+    part_path = filepath + ".part"
+    is_image = media_type in ("photo", "image")
 
     for attempt in range(1, retries + 2):
+        # Fresh session per attempt to avoid reusing closed/stale connections
+        session = requests.Session()
         try:
-            # Different timeout per file type
-            if media_type in ("photo", "image"):
-                # Images: short timeout, no streaming
-                timeout = 30
+            if is_image:
+                timeout = 120
                 stream = False
             else:
-                # Videos: longer per-chunk timeout
-                timeout = (10, 60)
+                timeout = (30, 300)
                 stream = True
 
-            resp = session.get(url, timeout=timeout, stream=stream)
+            headers = {}
+            existing_bytes = 0
+            if stream and os.path.exists(part_path):
+                existing_bytes = os.path.getsize(part_path)
+                if existing_bytes > 0:
+                    headers["Range"] = f"bytes={existing_bytes}-"
+
+            get_kwargs = {"timeout": timeout, "stream": stream}
+            if headers:
+                get_kwargs["headers"] = headers
+
+            resp = session.get(url, **get_kwargs)
+
+            if resp.status_code == 416 and existing_bytes > 0:
+                _cleanup(part_path)
+                existing_bytes = 0
+                resp = session.get(url, timeout=timeout, stream=stream)
+
             resp.raise_for_status()
 
-            # Correct extension
+            # Correct extension if Content-Type differs
+            final_path = filepath
             ct = resp.headers.get("Content-Type", "").split(";")[0].strip()
-            if ct in CONTENT_TYPE_MAP and not filepath.endswith(CONTENT_TYPE_MAP[ct]):
-                filepath = filepath.rsplit(".", 1)[0] + CONTENT_TYPE_MAP[ct]
+            if ct in CONTENT_TYPE_MAP and not final_path.endswith(CONTENT_TYPE_MAP[ct]):
+                final_path = final_path.rsplit(".", 1)[0] + CONTENT_TYPE_MAP[ct]
 
             if stream:
-                # Video: download with per-chunk socket timeout
-                total = int(resp.headers.get("content-length", 0))
+                resuming = (resp.status_code == 206 and existing_bytes > 0)
+                content_len = int(resp.headers.get("content-length", 0))
+                total = (existing_bytes + content_len) if (resuming and content_len > 0) else content_len
+                mode = "ab" if resuming else "wb"
+                downloaded = existing_bytes if resuming else 0
+
                 # Set socket timeout for each read
                 try:
                     raw = resp.raw
                     if hasattr(raw, '_fp'):
-                        raw._fp.timeout = 60  # urllib3 per-read timeout
+                        raw._fp.timeout = 300  # urllib3 per-read timeout
                 except Exception:
                     pass
 
-                with open(filepath, "wb") as f:
-                    downloaded = 0
+                with open(part_path, mode) as f:
                     for chunk in resp.iter_content(chunk_size=65536):
                         if not chunk:
                             break
@@ -117,41 +141,46 @@ def download_media(url: str, dest_dir: str, tweet_id: str,
                     if progress_cb:
                         progress_cb(downloaded, max(downloaded, total))
             else:
-                # Image: direct download with progress
                 total = len(resp.content)
-                with open(filepath, "wb") as f:
+                with open(part_path, "wb") as f:
                     f.write(resp.content)
                 if progress_cb:
                     progress_cb(total, total)
 
-            return filepath
+            os.replace(part_path, final_path)
+            return final_path
 
         except requests.exceptions.Timeout as e:
-            _cleanup(filepath)
             if attempt <= retries:
-                logger.warning(f"超时, 3s 后重试 ({attempt}/{retries})")
-                time.sleep(3)
+                if is_image:
+                    _cleanup(part_path)
+                logger.warning(f"超时, 10s 后重试 ({attempt}/{retries})")
+                time.sleep(10)
             else:
+                _cleanup(part_path)
                 logger.error(f"超时 {retries} 次后放弃")
                 return None
 
         except requests.exceptions.RequestException as e:
-            _cleanup(filepath)
             if attempt <= retries:
-                logger.warning(f"失败, 3s 后重试 ({attempt}/{retries}): {e}")
-                time.sleep(3)
+                if is_image:
+                    _cleanup(part_path)
+                logger.warning(f"失败, 10s 后重试 ({attempt}/{retries}): {e}")
+                time.sleep(10)
             else:
+                _cleanup(part_path)
                 logger.error(f"重试 {retries} 次后放弃: {e}")
                 return None
 
         except Exception as e:
-            _cleanup(filepath)
+            _cleanup(part_path)
             logger.error(f"异常, 跳过: {e}")
             return None
 
         finally:
             session.close()
 
+    _cleanup(part_path)
     return None
 
 

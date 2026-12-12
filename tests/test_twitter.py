@@ -1,6 +1,7 @@
 import json
+from unittest.mock import patch, MagicMock
 import pytest
-from src.twitter import fetch_liked_tweets, parse_liked_tweets
+from src.twitter import fetch_liked_tweets, parse_liked_tweets, GalleryDLError
 
 
 def test_parse_image_tweet():
@@ -121,3 +122,42 @@ def test_fetch_liked_tweets_uses_username_in_url(monkeypatch, tmp_path):
     assert captured["cmd"][-1] == "https://x.com/someuser/likes"
     assert "--range" in captured["cmd"]
     assert "101-150" in captured["cmd"]
+
+
+def test_parse_raises_on_gallery_dl_json_error():
+    """gallery-dl -j 输出 [-1, {"error": ...}] 时应抛异常，不能静默返回空列表"""
+    data = json.dumps([
+        [
+            -1,
+            {
+                "error": "HttpError",
+                "message": "'404 Not Found' for 'https://abs.twimg.com/responsive-web/client-web/ondemand.s.Nonea.js'",
+            },
+        ]
+    ])
+    with pytest.raises(GalleryDLError, match="HttpError"):
+        parse_liked_tweets(data)
+
+
+def test_parse_raises_auth_hint_on_401_json_error():
+    data = json.dumps([
+        [-1, {"error": "AuthorizationError", "message": "401 Unauthorized"}]
+    ])
+    with pytest.raises(GalleryDLError, match="setup-cookie.py"):
+        parse_liked_tweets(data)
+
+
+def test_fetch_uses_custom_gallery_dl_bin(tmp_path):
+    cookies = tmp_path / "cookies.txt"
+    cookies.write_text("# Netscape")
+
+    fake_res = MagicMock(returncode=0, stdout="[]", stderr="")
+    with patch("src.twitter.subprocess.run", return_value=fake_res) as mock_run:
+        fetch_liked_tweets(
+            cookies_file=str(cookies),
+            username="alice",
+            gallery_dl_bin="/custom/bin/gallery-dl",
+        )
+
+    cmd = mock_run.call_args[0][0]
+    assert cmd[0] == "/custom/bin/gallery-dl"

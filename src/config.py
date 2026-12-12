@@ -7,6 +7,9 @@ import yaml
 DEFAULT_CONFIG = {
     "download_dir": "~/Downloads/x-media",
     "db_path": "downloads.db",
+    "download": {
+        "concurrency": 3,
+    },
     "telegram": {
         "enabled": False,
         "bot_token": "",
@@ -14,7 +17,7 @@ DEFAULT_CONFIG = {
     },
     "gallery_dl": {
         "cookies_file": "twitter-cookies.txt",
-        "bin": "gallery-dl",
+        "bin": "",
         "username": "",
         "likes_per_fetch": 100,
     },
@@ -45,6 +48,7 @@ def load_config(config_path: str = None) -> dict:
     config = {
         "download_dir": DEFAULT_CONFIG["download_dir"],
         "db_path": DEFAULT_CONFIG["db_path"],
+        "download": dict(DEFAULT_CONFIG["download"]),
         "telegram": dict(DEFAULT_CONFIG["telegram"]),
         "gallery_dl": dict(DEFAULT_CONFIG["gallery_dl"]),
     }

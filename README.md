@@ -17,15 +17,17 @@ X Media Downloader 是一个 local-first Python CLI，用于把你自己 X (Twit
 - 🔗 基于 gallery-dl + cookie，无需付费 API
 - 📦 SQLite 去重（tweet_id + media_url 复合主键）
 - 📊 多图推文自动生成唯一文件名：`{tweet_id}_{url_hash}.ext`
-- 🔔 下载完成后 Telegram 通知（含成功/失败统计）
-- 🎯 分批抓取，支持增量下载
+- 🔔 下载完成后汇总 Telegram 通知（含类型统计、总大小及失败告警）
+- 🎯 分批抓取，支持精确到媒体粒度的增量去重与 `--dry-run` 试运行
+- ⚡ 并发下载（默认 3 线程）+ `.part` 原子写入 + 视频 `Range` 断点续传
+- 🔒 进程文件锁（`fcntl.flock`），防止定时任务重叠执行
 - 🖥️ TUI 交互模式（Rich 进度条，自动检测 TTY）
-- ⏰ 无头模式（cron 友好，自动降级为文本日志）
-- 🔄 失败自动重试（2次，3秒间隔）
+- ⏰ 无头模式（LaunchAgent / cron 友好，自动降级为文本日志）
+- 🔄 失败自动重试（2次，10秒间隔）
 
 ## 运行要求
 
-- Python 3.9+
+- Python 3.10+
 - 可访问目标 X/Twitter 账号 Likes 页面的一份 Netscape 格式 Cookie 文件
 - `gallery-dl`，由 `requirements.txt` 安装
 - 可选：Telegram Bot Token 和 Chat ID，用于下载报告通知
@@ -46,8 +48,10 @@ cp config.example.yaml config.yaml
 # 编辑 config.yaml，填入 X 用户名、Telegram Bot Token 和 Chat ID
 
 # 4. 运行
-python3 -m src.main          # 单次运行（只抓第一页）
-python3 -m src.main --all    # 全量扫描（直到追完所有历史喜欢）
+python3 -m src.main             # 单次运行（只抓第一页，适合定时任务）
+python3 -m src.main --all       # 全量扫描（直到追完所有历史喜欢）
+python3 -m src.main --dry-run   # 试运行（只统计待下载条目，不下载不写库不发通知）
+python3 -m src.main --config /path/to/config.yaml
 ```
 
 ## 配置
@@ -58,9 +62,11 @@ python3 -m src.main --all    # 全量扫描（直到追完所有历史喜欢）
 |--------|------|
 | `download_dir` | 媒体文件保存目录 |
 | `db_path` | SQLite 数据库路径 |
+| `download.concurrency` | 并发下载线程数（默认 `3`） |
 | `telegram.bot_token` | Telegram Bot Token（从 @BotFather 获取） |
 | `telegram.chat_id` | 通知发送目标 Chat ID |
 | `gallery_dl.cookies_file` | Twitter Cookie 文件路径 |
+| `gallery_dl.bin` | 可选自定义 gallery-dl 路径（留空则使用当前 Python 的 `python -m gallery_dl`） |
 | `gallery_dl.username` | 目标 X/Twitter 用户名，不要包含 URL |
 | `gallery_dl.likes_per_fetch` | 每批抓取数量（默认 100） |
 

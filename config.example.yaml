@@ -6,6 +6,10 @@ download_dir: "~/Downloads/x-media"
 # Database path (relative to project root)
 db_path: "downloads.db"
 
+# Download settings
+download:
+  concurrency: 3
+
 # Telegram notification
 telegram:
   enabled: true
@@ -15,6 +19,6 @@ telegram:
 # gallery-dl settings (free, uses browser cookies)
 gallery_dl:
   cookies_file: "twitter-cookies.txt"
-  bin: "gallery-dl"
+  bin: ""  # Leave empty to use current Python's `python -m gallery_dl`
   username: "YOUR_X_USERNAME"
   likes_per_fetch: 100

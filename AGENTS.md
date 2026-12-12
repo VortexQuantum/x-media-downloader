@@ -78,11 +78,12 @@ TelegramNotifier.send_download_report()
 |----|------|------|
 | `download_dir` | string | 媒体保存目录，支持 `~` |
 | `db_path` | string | SQLite 文件路径（相对项目根） |
+| `download.concurrency` | int | 并发下载线程数（默认 `3`） |
 | `telegram.enabled` | bool | 是否开启通知 |
 | `telegram.bot_token` | string | Telegram Bot Token |
 | `telegram.chat_id` | string | Telegram Chat ID |
 | `gallery_dl.cookies_file` | string | Netscape 格式 cookie 文件路径 |
-| `gallery_dl.bin` | string | gallery-dl 可执行路径（默认 `gallery-dl`） |
+| `gallery_dl.bin` | string | 可选自定义 gallery-dl 路径（留空默认用当前 Python 的 `-m gallery_dl`） |
 | `gallery_dl.username` | string | 目标 X 账号用户名，用于拼接 likes 页面 URL |
 | `gallery_dl.likes_per_fetch` | int | 每页抓取数量（默认 100） |
 
@@ -142,6 +143,7 @@ CREATE TABLE downloads (
 |------|------|
 | `--all` | 全量模式，翻页直到追上历史（否则只抓一页后退出） |
 | `--config PATH` | 指定配置文件路径 |
+| `--dry-run` | 试运行模式：只抓取并统计，不下载、不写库、不发通知 |
 
 ---
 
@@ -152,6 +154,7 @@ CREATE TABLE downloads (
 | `tests/test_config.py` | `src/config.py` |
 | `tests/test_db.py` | `src/db.py` |
 | `tests/test_downloader.py` | `src/downloader.py` |
+| `tests/test_main.py` | `src/main.py` |
 | `tests/test_notifier.py` | `src/notifier.py` |
 | `tests/test_twitter.py` | `src/twitter.py` |
 
@@ -161,6 +164,6 @@ CREATE TABLE downloads (
 
 - **新增配置项**：同时更新 `config.py` 的 `DEFAULT_CONFIG` 和 `config.example.yaml`。
 - **修改 DB Schema**：`DownloadDB._init_schema()` 使用 `CREATE TABLE IF NOT EXISTS`，需自行处理迁移。
-- **gallery-dl 调用**：目标 likes 页面必须来自 `gallery_dl.username` / `XM_X_USERNAME`，不要在代码里硬编码具体 X 账号。
-- **TUI / 非 TUI**：`main.py` 通过 `_is_tty()` 判断，非 TTY 环境（如 cron）自动切换为简单文本输出，避免 Rich 控制字符污染日志。
-- **不要在 `download_media()` 中引入会话复用**：注释已说明每次下载使用独立 Session 是为了规避连接复用问题。
+- **gallery-dl 调用**：目标 likes 页面必须来自 `gallery_dl.username` / `XM_X_USERNAME`，JSON 中的 `[-1, {"error": ...}]` 会抛出 `GalleryDLError` 并触发 Telegram 告警。
+- **TUI / 非 TUI**：`main.py` 通过 `_is_tty()` 判断，非 TTY 环境（如 LaunchAgent / cron）自动切换为简单文本输出，避免 Rich 控制字符污染日志。
+- **不要在 `download_media()` 中跨重试复用 Session**：每次尝试均使用独立 `requests.Session`，并写入 `.part` 后原子改名。
