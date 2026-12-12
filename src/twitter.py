@@ -1,7 +1,9 @@
 """Fetch liked tweets with media from X via gallery-dl."""
 
 import json
+import shutil
 import subprocess
+import sys
 import os
 import logging
 from typing import Optional
@@ -9,13 +11,27 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 
+class GalleryDLError(RuntimeError):
+    """Raised when gallery-dl fails or emits an error entry in JSON output."""
+
+
+def _build_gallery_dl_cmd(gallery_dl_bin: Optional[str]) -> list:
+    if gallery_dl_bin:
+        if gallery_dl_bin == "gallery-dl":
+            resolved = shutil.which(gallery_dl_bin)
+            if resolved:
+                return [resolved]
+            return [sys.executable, "-m", "gallery_dl"]
+        return [gallery_dl_bin]
+    return [sys.executable, "-m", "gallery_dl"]
+
+
 def fetch_liked_tweets(cookies_file: str, username: str, max_results: int = 100,
                        offset: int = 0,
-                       gallery_dl_bin: str = "gallery-dl") -> str:
+                       gallery_dl_bin: str = "") -> str:
     """Fetch liked tweets as JSON via gallery-dl. Returns raw JSON string.
 
-    If offset=0 (default), fetches all liked tweets (no range limit).
-    If offset>0, fetches range offset+1 to offset+max_results for pagination.
+    If offset >= 0, fetches range offset+1 to offset+max_results for pagination.
     """
     username = username.strip().lstrip("@") if username else ""
     if not username or username == "YOUR_X_USERNAME":
@@ -32,8 +48,7 @@ def fetch_liked_tweets(cookies_file: str, username: str, max_results: int = 100,
             f"Run: python3 setup-cookie.py"
         )
 
-    base_cmd = [
-        "python3", "-m", "gallery_dl",
+    base_cmd = _build_gallery_dl_cmd(gallery_dl_bin) + [
         "--cookies", cookies_file,
         "-j",
     ]
@@ -56,11 +71,11 @@ def fetch_liked_tweets(cookies_file: str, username: str, max_results: int = 100,
     if result.returncode != 0:
         stderr = result.stderr.strip()
         if "401" in stderr or "Unauthorized" in stderr:
-            raise RuntimeError(
+            raise GalleryDLError(
                 "Twitter auth failed. Cookies may have expired.\n"
                 "Re-export cookies: python3 setup-cookie.py"
             )
-        raise RuntimeError(f"gallery-dl failed: {stderr}")
+        raise GalleryDLError(f"gallery-dl failed: {stderr}")
 
     return result.stdout
 
@@ -102,7 +117,19 @@ def _extract_from_entries(entries: list) -> list:
         if not isinstance(entry, list) or len(entry) < 2:
             continue
 
-        second = entry[1]
+        code, second = entry[0], entry[1]
+
+        # gallery-dl error entry: [-1, {"error": "...", "message": "..."}]
+        if isinstance(second, dict) and (code == -1 or "error" in second):
+            err_type = second.get("error", "UnknownError")
+            err_msg = second.get("message", str(second))
+            combined = f"{err_type}: {err_msg}"
+            if "401" in combined or "Unauthorized" in combined:
+                raise GalleryDLError(
+                    f"Twitter auth failed ({combined}). Cookies may have expired.\n"
+                    f"Re-export cookies: python3 setup-cookie.py"
+                )
+            raise GalleryDLError(f"gallery-dl error: {combined}")
 
         # Tweet metadata entry
         if isinstance(second, dict) and "tweet_id" in second:

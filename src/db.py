@@ -38,15 +38,40 @@ class DownloadDB:
         return row is not None
 
     def are_all_downloaded(self, tweet_ids: list) -> bool:
-        """检查这批推文是否已经全部下载过。"""
+        """检查这批推文是否已经全部下载过（按 tweet_id 粗粒度）。"""
         if not tweet_ids:
             return True
-        placeholders = ",".join("?" * len(tweet_ids))
+        unique_ids = list(set(tweet_ids))
+        placeholders = ",".join("?" * len(unique_ids))
         count = self.conn.execute(
             f"SELECT COUNT(DISTINCT tweet_id) FROM downloads WHERE tweet_id IN ({placeholders})",
-            tweet_ids
+            unique_ids
         ).fetchone()[0]
-        return count >= len(tweet_ids)
+        return count >= len(unique_ids)
+
+    def are_all_media_downloaded(self, media_items: list) -> bool:
+        """检查这批媒体条目是否全部已下载（精确到 (tweet_id, media_url)）。"""
+        if not media_items:
+            return True
+        required = {
+            (item["tweet_id"], item["media_url"])
+            if isinstance(item, dict)
+            else (item[0], item[1])
+            for item in media_items
+        }
+        tweet_ids = list({pair[0] for pair in required})
+        existing = set()
+        chunk_size = 500
+        for i in range(0, len(tweet_ids), chunk_size):
+            chunk = tweet_ids[i:i + chunk_size]
+            placeholders = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT tweet_id, media_url FROM downloads WHERE tweet_id IN ({placeholders})",
+                chunk
+            ).fetchall()
+            for row in rows:
+                existing.add((row["tweet_id"], row["media_url"]))
+        return required.issubset(existing)
 
     def mark_downloaded(self, tweet_id: str, media_url: str,
                         file_path: str, media_type: str):

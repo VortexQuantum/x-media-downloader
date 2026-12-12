@@ -9,6 +9,7 @@ def test_load_config_defaults():
     assert "download_dir" in config
     assert config["telegram"]["enabled"] is False
     assert config["gallery_dl"]["username"] == ""
+    assert config["download"]["concurrency"] == 3
 
 
 def test_load_config_from_file():

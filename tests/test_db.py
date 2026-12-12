@@ -68,3 +68,16 @@ def test_relative_db_path_in_current_directory(tmp_path, monkeypatch):
         assert db.is_downloaded("t1", "u1") is True
     finally:
         db.close()
+
+
+def test_are_all_media_downloaded_detects_partial_multi_media_tweet(db):
+    """多图推文只下载了 1/2 时，are_all_media_downloaded 必须返回 False"""
+    db.mark_downloaded("t1", "http://img1.jpg", "/tmp/img1.jpg", "image")
+    items = [
+        {"tweet_id": "t1", "media_url": "http://img1.jpg"},
+        {"tweet_id": "t1", "media_url": "http://img2.jpg"},
+    ]
+    assert db.are_all_media_downloaded(items) is False
+
+    db.mark_downloaded("t1", "http://img2.jpg", "/tmp/img2.jpg", "image")
+    assert db.are_all_media_downloaded(items) is True

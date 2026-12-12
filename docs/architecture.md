@@ -103,19 +103,21 @@ x-media-downloader/
 
 ### `main.py` — 主循环
 
-**入口函数：** `run(config_path, all_pages)`
+**入口函数：** `run(config_path, all_pages, dry_run)`
+
+启动前通过 `fcntl.flock` 在 `<db_path>.lock` 加非阻塞进程锁，防止定时任务重叠执行。
 
 分页循环逻辑：
 
 ```
 while True:
-    1. fetch_liked_tweets(offset)        # 调用 gallery-dl 抓取第 N 页
-    2. parse_liked_tweets(raw_json)      # 解析媒体列表
-    3. db.are_all_downloaded(tweet_ids)  # 整页已下载 → break
-    4. 下载本页所有媒体（TUI 或 simple 模式）
-    5. 发 Telegram 通知
-    6. offset += batch_size
-    7. if not all_pages: break           # 单页模式退出
+    1. fetch_liked_tweets(offset)              # 调用 gallery-dl 抓取第 N 页
+    2. parse_liked_tweets(raw_json)            # 解析媒体列表（检测 [-1, {"error": ...}] 抛 GalleryDLError）
+    3. db.are_all_media_downloaded(media_items)# 整页媒体均已下载 → break
+    4. 过滤待下载条目，并发下载本页媒体（ThreadPoolExecutor）
+    5. offset += batch_size
+    6. if not all_pages: break                 # 单页模式退出
+全部结束后汇总发送一次 Telegram 报告；若任意步骤抛异常则发送 Telegram 错误告警。
 ```
 
 **TUI / 非 TUI 切换：** `_is_tty()` 检测 stdout 是否为终端。非 TTY（如 cron）自动用 `_run_simple()` 输出纯文本，避免 Rich 控制字符污染日志。
@@ -155,10 +157,11 @@ gallery-dl `-j` 输出的 JSON 是**混合类型数组**：
 
 - 文件名由 `filename_from_url()` 生成：`{tweet_id}_{url_md5[:8]}.{ext}`
 - 文件已存在则直接返回路径（本地去重，补充 DB 去重）
-- 图片：短超时（30s），非流式读取
-- 视频：长超时（10s connect / 60s read），流式分块写入
-- 重试 2 次，最终失败返回 `None`
-- 每次下载使用独立 `requests.Session`（规避连接复用问题）
+- 下载先写入 `.part` 临时文件，完成后 `os.replace()` 原子改名，避免残缺文件污染
+- 图片：120s 超时，非流式读取
+- 视频：`(30s connect, 300s read)` 超时，流式分块写入，重试时支持 HTTP `Range` 断点续传
+- 重试 2 次（间隔 10s），最终失败清理 `.part` 并返回 `None`
+- 每次尝试使用独立 `requests.Session`（避免连接复用及关闭后复用问题）
 
 ---
 
